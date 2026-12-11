@@ -522,6 +522,8 @@
     .btn-login  { font-family: 'Poppins', sans-serif; font-weight: 900; font-size: 15px; letter-spacing: 1px; padding: 18px; border-radius: 14px; width: 100%; transition: opacity 0.15s, transform 0.1s; }
     .btn-login:active { opacity: 0.85; transform: scale(0.98); }
     .btn-lastfm  { background: #d51007; color: #fff; }
+    .btn-spotify-login { background: #1ed760; color: #0c0c0c; display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .btn-spotify-login .spotify-icon { fill: #0c0c0c; }
     .login-buttons { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 
     @media (min-width: 1024px) {
@@ -988,6 +990,7 @@ const T = {
   noChat:       isES ? 'Sin chat activo.' : 'No active chat.',
   tagline:      isES ? 'la música que te gusta, <em>o no.</em>' : 'the music you like, <em>or not.</em>',
   connectLfm:   isES ? 'Continuar con Last.fm' : 'Continue with Last.fm',
+  connectSpotify: isES ? 'Continuar con Spotify' : 'Continue with Spotify',
   listenSub:    isES ? 'en tiempo real · cerca o al otro lado del mundo · para escuchar y conversar'
                      : 'in real time · nearby or across the world · to listen and talk',
   lfmNote:      isES ? 'Last.fm sincroniza con Apple Music, YouTube Music y más'
@@ -1905,6 +1908,11 @@ function patchNowPlaying() {
 // MOBILE RENDER
 // ══════════════════════════════════════════
 
+// Mientras Spotify no apruebe el acceso Business, la app está en modo desarrollo:
+// solo entran las cuentas autorizadas en el Dashboard. El botón queda escondido
+// tras /app?spotify para la revisión de Spotify. Al aprobarse, mostrarlo siempre.
+const showSpotifyLogin = new URLSearchParams(window.location.search).has('spotify');
+
 // ── Listen Screen — entrada sin login ──
 function renderListen(container) {
   container = container || document.getElementById('app');
@@ -1915,12 +1923,14 @@ function renderListen(container) {
         <div class="listen-tagline">${T.tagline}</div>
         <div class="listen-sub">${T.listenSub}</div>
         <div class="listen-connect-btns">
+          ${showSpotifyLogin ? `<button class="btn-login btn-spotify-login" id="listen-spotify">${spotifyIcon()}${T.connectSpotify}</button>` : ''}
           <button class="btn-login btn-lastfm" id="listen-lastfm">${T.connectLfm}</button>
         </div>
         <button id="help-btn" class="help-btn" style="color:#e8ff47;margin-top:20px;opacity:0.7;">${isES ? '¿cómo funciona?' : 'how does it work?'}</button>
       </div>
     </div>`;
   document.getElementById('listen-lastfm').onclick  = loginWithLastfm;
+  if (showSpotifyLogin) document.getElementById('listen-spotify').onclick = loginWithSpotify;
   document.getElementById('help-btn').onclick       = () => showHelp();
   triggerLoginDots(1);
 }
