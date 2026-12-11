@@ -508,6 +508,13 @@
 
     .btn-listen { background: #1e1e1e; border: 1px solid #333; color: #e8ff47; font-size: 14px; padding: 8px 10px; border-radius: 8px; transition: border-color 0.15s; }
     .btn-listen:hover { border-color: #555; }
+    /* Atribución de Spotify (logo + enlace a la pista): la exigen sus términos */
+    .btn-spotify { display: inline-flex; align-items: center; justify-content: center; background: #1e1e1e; border: 1px solid #333; padding: 6px 8px; border-radius: 8px; transition: border-color 0.15s; }
+    .btn-spotify:hover, .btn-spotify:focus-visible { border-color: #1ed760; }
+    .spotify-icon { width: 22px; height: 22px; fill: #1ed760; display: block; flex-shrink: 0; }
+    .btn-spotify.inline { padding: 0; border: 0; background: none; flex-shrink: 0; }
+    .song-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .spotify-icon.on-light { fill: #0c0c0c; width: 21px; height: 21px; }
     .btn-chat   { background: #e8ff47; color: #0c0c0c; font-size: 10px; font-weight: 900; letter-spacing: 1px; padding: 8px 12px; border-radius: 8px; transition: opacity 0.15s; }
     .btn-chat:hover { opacity: 0.85; }
 
@@ -848,6 +855,7 @@ const S = {
   messages: [],
   mySong: null,
   myArtist: null,
+  myTrackId: null,   // id de pista de Spotify: para el logo + enlace que exigen sus términos
   coords: null,
   shareLocation: localStorage.getItem('radar_loc') !== '0',
   sideTab: 'inbox',
@@ -873,6 +881,27 @@ const LFM_NO_SOURCE_CYCLES = 8;   // ciclos de 15s
 function lfmNoSource() {
   return !S.mySong && S.lastfmUsername && (S._nullSongCount || 0) >= LFM_NO_SOURCE_CYCLES;
 }
+const SPOTIFY_ICON_PATH = 'M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z';
+function spotifyIcon(onLight) {
+  return `<svg class="spotify-icon${onLight ? ' on-light' : ''}" viewBox="0 0 24 24" role="img" aria-label="Spotify"><path d="${SPOTIFY_ICON_PATH}"/></svg>`;
+}
+const SPOTIFY_ID_RE = /^[A-Za-z0-9]{22}$/;
+function spotifyTrackUrl(id) {
+  return id && SPOTIFY_ID_RE.test(id) ? `https://open.spotify.com/track/${id}` : null;
+}
+// Los términos de Spotify piden que sus datos (canción, artista) vayan siempre
+// con su logo y un enlace a la pista. Sin id no es dato de Spotify (Last.fm, Shazam).
+function spotifyLink(id, song, inline) {
+  const url = spotifyTrackUrl(id);
+  if (!url) return '';
+  const label = isES ? `Escuchar ${song || ''} en Spotify` : `Play ${song || ''} on Spotify`;
+  return `<a class="btn-spotify${inline ? ' inline' : ''}" href="${url}" target="_blank" rel="noopener" aria-label="${esc(label)}" onclick="event.stopPropagation()">${spotifyIcon()}</a>`;
+}
+function openMySong() {
+  const url = spotifyTrackUrl(S.myTrackId);
+  window.open(url || (S.lastfmUsername ? `https://www.last.fm/user/${encodeURIComponent(S.lastfmUsername)}` : 'https://open.spotify.com/'), '_blank', 'noopener');
+}
+
 function openLfmApps() {
   // RAdAR no figura en esa página: ahí se conectan las fuentes que le mandan
   // música a Last.fm. Abrimos la ayuda para que se entienda qué hay que buscar.
@@ -1153,6 +1182,7 @@ async function detectWithMic() {
         }
         S.mySong = res.song;
         S.myArtist = res.artist || null;
+        S.myTrackId = null;
         S._nullSongCount = 0;
         showToast(`♫ ${res.song}`);
         if (isGuest) {
@@ -1244,7 +1274,7 @@ async function fetchSpotifyCurrentTrack(token, retried) {
     });
     if (res.status === 200) {
       const data = await res.json();
-      if (data?.item) return { song: data.item.name, artist: data.item.artists?.[0]?.name || '' };
+      if (data?.item) return { song: data.item.name, artist: data.item.artists?.[0]?.name || '', trackId: SPOTIFY_ID_RE.test(data.item.id || '') ? data.item.id : null };
       return null;
     }
     if (res.status === 401 && !retried) {
@@ -1286,7 +1316,7 @@ async function updateLocation(uid, token, lf) {
     const track = await fetchSpotifyCurrentTrack(token);
     freshTrack = track;
     if (track) {
-      S.mySong = track.song; S.myArtist = track.artist;
+      S.mySong = track.song; S.myArtist = track.artist; S.myTrackId = track.trackId || null;
       S._nullSongCount = 0;
       patchNowPlaying();
     } else {
@@ -1297,7 +1327,7 @@ async function updateLocation(uid, token, lf) {
     const track = await fetchLastfmNowPlaying(lf);
     freshTrack = track;
     if (track) {
-      S.mySong = track.song; S.myArtist = track.artist;
+      S.mySong = track.song; S.myArtist = track.artist; S.myTrackId = track.trackId || null;
       S._nullSongCount = 0;
       patchNowPlaying();
     } else {
@@ -1314,6 +1344,7 @@ async function updateLocation(uid, token, lf) {
       token: token || null, lastfmUsername: lf || null,
       song: freshTrack ? freshTrack.song : null,
       artist: freshTrack ? freshTrack.artist : null,
+      spotifyTrackId: freshTrack ? freshTrack.trackId || null : null,
       deviceId: getDeviceId(),
     });
     if (res.spotify?.status === 'quota') {
@@ -1323,12 +1354,12 @@ async function updateLocation(uid, token, lf) {
       showToast(T.tokenExpired);
     }
     if (res.song) {
-      S.mySong = res.song; S.myArtist = res.artist || null; S._nullSongCount = 0; patchNowPlaying();
+      S.mySong = res.song; S.myArtist = res.artist || null; S.myTrackId = res.spotifyTrackId || null; S._nullSongCount = 0; patchNowPlaying();
     } else {
       // El backend ya aplica el TTL y tolera baches cortos: si dice que no hay
       // canción, no hay. Mantenerla aquí era mostrarle al usuario algo que dejó
       // de escuchar hace rato.
-      S.mySong = null; S.myArtist = null;
+      S.mySong = null; S.myArtist = null; S.myTrackId = null;
       S._nullSongCount = (S._nullSongCount || 0) + 1;
       patchBottomBar();
     }
@@ -1528,6 +1559,8 @@ async function sendTap(userId) {
       artist: item.artist,
       fromSong: S.mySong || null,
       fromArtist: S.myArtist || null,
+      spotifyTrackId: item.spotifyTrackId || null,
+      fromSpotifyTrackId: S.mySong ? S.myTrackId || null : null,
     });
     if (res.alreadyChat && res.chatId) { openChat(res.chatId, 'feed', res.expiresAt || null); }
     else { showToast(`${T.signalSent} · ${item.song}`); }
@@ -1703,7 +1736,7 @@ function buildDesktopTopbar() {
   const _tbNoSrc     = lfmNoSource();
   const _tbWaitLfm   = !S.mySong && S.lastfmUsername;
   const npHtml = S.mySong
-    ? `<span class="topbar-np-label">${T.nowPlaying}</span>${eqHtml}<span class="topbar-np-song">${esc(S.mySong)}</span><span class="topbar-np-artist">— ${esc(S.myArtist || '')}</span>`
+    ? `<span class="topbar-np-label">${T.nowPlaying}</span>${eqHtml}${spotifyTrackUrl(S.myTrackId) ? spotifyIcon() : ''}<span class="topbar-np-song">${esc(S.mySong)}</span><span class="topbar-np-artist">— ${esc(S.myArtist || '')}</span>`
     : (_tbExpired || _tbNoSession)
       ? `<button class="topbar-reconnect-btn" onclick="${hasSpotify() ? 'loginWithSpotify()' : 'loginWithLastfm()'}">↺ ${hasSpotify() ? T.reconnect : T.reconnectLfm}</button>`
       : _tbNoSrc
@@ -1844,9 +1877,9 @@ function patchNowPlaying() {
     const needsReconnect = spotifyExpired || notLoggedIn;
     const waitingLfm = !S.mySong && S.lastfmUsername;
     if (S.mySong) {
-      el.innerHTML = `<span class="topbar-np-label">${T.nowPlaying}</span>${eqHtml}<span class="topbar-np-song">${esc(S.mySong)}</span><span class="topbar-np-artist">— ${esc(S.myArtist || '')}</span>`;
+      el.innerHTML = `<span class="topbar-np-label">${T.nowPlaying}</span>${eqHtml}${spotifyTrackUrl(S.myTrackId) ? spotifyIcon() : ''}<span class="topbar-np-song">${esc(S.mySong)}</span><span class="topbar-np-artist">— ${esc(S.myArtist || '')}</span>`;
       el.style.cursor = 'pointer';
-      el.onclick = () => { window.open(S.lastfmUsername ? `https://www.last.fm/user/${encodeURIComponent(S.lastfmUsername)}` : 'https://open.spotify.com/', '_blank', 'noopener'); };
+      el.onclick = openMySong;
     } else if (needsReconnect) {
       el.innerHTML = `<button class="topbar-reconnect-btn" onclick="${hasSpotify() ? 'loginWithSpotify()' : 'loginWithLastfm()'}">↺ ${hasSpotify() ? T.reconnect : T.reconnectLfm}</button>`;
       el.style.cursor = 'default';
@@ -1923,7 +1956,7 @@ function renderFeed(container) {
   document.getElementById('loc-toggle-mobile').onclick = toggleLocation;
   document.getElementById('bottom-song-btn').onclick  = () => {
     if (S.mySong) {
-      window.open(S.lastfmUsername ? `https://www.last.fm/user/${encodeURIComponent(S.lastfmUsername)}` : 'https://open.spotify.com/', '_blank', 'noopener');
+      openMySong();
     } else if (lfmNoSource()) {
       openLfmApps();
     } else if (!S.lastfmUsername && (!hasSpotify() || (S._nullSongCount || 0) >= 3)) {
@@ -1998,7 +2031,7 @@ function buildNotificationCards() {
     <div class="card" data-tap-id="${esc(item.tapId)}">
       <div class="card-info">
         <div class="signal-label">${T.wasListening}</div>
-        <div class="song-name">${esc(item.fromSong || item.song)}</div>
+        <div class="song-row">${spotifyLink(item.fromSong ? item.fromSpotifyTrackId : item.spotifyTrackId, item.fromSong || item.song, true)}<div class="song-name">${esc(item.fromSong || item.song)}</div></div>
         <div class="artist-name">${esc(item.fromArtist || item.artist)}</div>
       </div>
       <button class="btn-connect" data-action="connect" data-tap="${esc(item.tapId)}">${T.connect}</button>
@@ -2015,6 +2048,7 @@ function buildActiveChatCards() {
         <div class="artist-name">${esc(item.artist)}</div>
         <div class="distance">${T.expiresIn} ${esc(String(item.minutesLeft))} ${T.min}</div>
       </div>
+      ${spotifyLink(item.spotifyTrackId, item.song)}
       <button class="btn-close-chat" data-action="close-chat" data-chat-id="${esc(item.chatId)}">✕</button>
     </div>`).join('');
 }
@@ -2035,7 +2069,7 @@ function buildFeedItems() {
           <div class="distance">${formatLocation(item)}</div>
         </div>
         <div class="card-btns">
-          <button class="btn-listen" data-action="listen" data-query="${esc(q)}">♫</button>
+          ${spotifyLink(item.spotifyTrackId, item.song) || `<button class="btn-listen" data-action="listen" data-query="${esc(q)}" aria-label="${isES ? 'Buscar en Spotify' : 'Search on Spotify'}">♫</button>`}
           ${hasChat ? `<div class="chat-active-dot"></div>` : `<button class="btn-chat" data-action="chat" data-userid="${esc(item.userId)}">CHAT</button>`}
         </div>
       </div>`;
@@ -2047,6 +2081,7 @@ function buildBottomSong() {
   if (S.mySong) return `
     <div class="bottom-label">${T.nowPlaying}</div>
     <div class="bottom-song-row">
+      ${spotifyTrackUrl(S.myTrackId) ? spotifyIcon(true) : ''}
       <div class="bottom-song-title">${esc(S.mySong)}</div>
       <span class="eq eq-dark"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></span>
     </div>
@@ -2106,7 +2141,7 @@ function doLogout() {
   // en este dispositivo, que es lo que el usuario pidió.
   try { localStorage.removeItem('radar_auth'); } catch(e) {}
   S.userId = null; S.spotifyToken = null; S.spotifyKey = null; S.lastfmUsername = null;
-  S.mySong = null; S.myArtist = null; S._nullSongCount = 0;
+  S.mySong = null; S.myArtist = null; S.myTrackId = null; S._nullSongCount = 0;
   S.feed = []; S.feedLoaded = false; S.notifications = []; S.chats = [];
   S.activeChatId = null; S.messages = [];
   feedMap.clear(); chatMap.clear();
